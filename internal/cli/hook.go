@@ -140,7 +140,6 @@ func recordLanding(ctx context.Context, p *ui.Printer, gatePath string, u refUpd
 	// Until the push is accepted, its objects are in a separate directory that
 	// only git commands with the hook's own environment can see.
 	incoming := git.Repo{Dir: gatePath, Env: os.Environ()}
-	start := time.Now()
 	landErr := land(ctx, p, gatePath, incoming, u, run)
 	reason := ""
 	if landErr != nil {
@@ -148,7 +147,7 @@ func recordLanding(ctx context.Context, p *ui.Printer, gatePath string, u refUpd
 		// Once the push is refused, this is all that is left of the commit.
 		run.Add("Commit", describe(context.WithoutCancel(ctx), incoming, u.new))
 	}
-	if err := run.Finish(reason, ui.Duration(time.Since(start))); err != nil && landErr == nil {
+	if err := run.Finish(reason, ui.Duration(run.Took())); err != nil && landErr == nil {
 		return fmt.Errorf("cannot record this push: %w", err)
 	}
 	return landErr
@@ -190,6 +189,11 @@ func land(ctx context.Context, p *ui.Printer, gatePath string, incoming git.Repo
 		}
 		run.Add("Approved", strings.Join(change.Paths, ", "))
 	}
+	turn, err := takeTurn(ctx, p, gatePath, u)
+	if err != nil {
+		return err
+	}
+	run.Restart()
 	p.Blank()
 
 	objects := []string{filepath.Join(gatePath, "objects")}
@@ -217,5 +221,5 @@ func land(ctx context.Context, p *ui.Printer, gatePath string, incoming git.Repo
 	p.Blank()
 	p.Good(fmt.Sprintf("%s passed in %s. Landing %s on %s.",
 		ui.Count(len(results), "check"), ui.Duration(time.Since(start)), short(u.new), app.Branch))
-	return nil
+	return turn.passed()
 }

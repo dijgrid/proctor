@@ -73,6 +73,12 @@ func start(parent, commit string) (*Run, error) {
 	return &Run{Dir: dir, start: now}, nil
 }
 
+// Restart sets the clock back to zero, once a push has waited for its turn.
+func (r *Run) Restart() { r.start = time.Now() }
+
+// Took is the time on the clock.
+func (r *Run) Took() time.Duration { return time.Since(r.start) }
+
 // Add adds a line to the result.
 func (r *Run) Add(name, value string) {
 	r.lines = append(r.lines, name+": "+strings.ReplaceAll(value, "\n", " "))

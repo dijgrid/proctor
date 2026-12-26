@@ -136,6 +136,7 @@ A file that a check depends on is only protected if you list it. With `test: npm
 ### How checks run
 
 * They run in order from the root of the checkout, and stop at the first failure.
+* Only one landing runs at a time on a computer, whatever its project, so that landings don't slow each other down or collide. The others wait for their turn. A push whose `main` moved while it waited is refused right away, and `proctor land` then merges the new `main` and tries again.
 * Every command runs as `sh -e -c "<command>"` on macOS, Linux and Windows, so one file works on all three. A command that needs PowerShell can call it.
 * Files have the line endings they were committed with, whatever `core.autocrlf` says, so checks see the same files on every system. If a project needs CRLF for a file, set `eol=crlf` in `.gitattributes`.
 * `CI=true` is set, as on most CI services.
@@ -164,7 +165,7 @@ Projects with Git LFS need [`git lfs`](https://git-lfs.com) installed on the com
 ### Known limits
 
 * An agent that runs as your own user can get around the gate. It could change the gate's files, including the key it accepts, or push to GitHub directly with your sign-in. The gate stops accidents and shortcuts, not a determined agent. To close the most likely shortcut, send pushes to `origin` to the gate with the command that `proctor init` prints.
-* Checks from different pushes can run at the same time, so they can collide over ports, containers or databases.
+* `proctor check` doesn't wait for its turn, so its checks can collide with those of a landing over ports, containers or databases.
 
 ## Develop
 
