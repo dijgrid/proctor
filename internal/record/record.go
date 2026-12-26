@@ -1,0 +1,116 @@
+// Package record keeps what the gate decided about each push to main.
+//
+// Every push gets a directory next to the gate with the full output of its
+// checks and a short result. The result of an accepted push is also attached
+// to its commit as a git note. A refused commit never enters the repository,
+// so its result stays in the directory.
+package record
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/dijgrid/proctor/internal/app"
+	"github.com/dijgrid/proctor/internal/git"
+)
+
+const (
+	// NotesRef holds the results.
+	NotesRef = "refs/notes/" + app.Product
+	// NotesPattern matches NotesRef. Git complains about a missing ref that is
+	// named exactly, but not about a pattern that matches nothing.
+	NotesPattern = NotesRef + "*"
+
+	resultFile = "result"
+	// keep is how long the output of old checks is kept. The results in git
+	// notes are kept for good.
+	keep = 90 * 24 * time.Hour
+)
+
+// Run is the record of one push.
+type Run struct {
+	// Dir is where the output of the checks goes.
+	Dir   string
+	start time.Time
+	lines []string
+}
+
+func runsDir(gate string) string { return filepath.Join(gate, "runs") }
+
+// Start begins the record of a push and clears out old ones.
+func Start(gate, commit string) (*Run, error) {
+	now := time.Now()
+	if err := os.MkdirAll(runsDir(gate), 0o755); err != nil {
+		return nil, err
+	}
+	prune(gate, now.Add(-keep))
+	dir, err := os.MkdirTemp(runsDir(gate), now.UTC().Format("20060102-150405")+"-"+commit+"-")
+	if err != nil {
+		return nil, err
+	}
+	return &Run{Dir: dir, start: now}, nil
+}
+
+// Add adds a line to the result.
+func (r *Run) Add(name, value string) {
+	r.lines = append(r.lines, name+": "+strings.ReplaceAll(value, "\n", " "))
+}
+
+// Finish writes the result. reason says why the push was refused, and is empty
+// if it was accepted.
+func (r *Run) Finish(reason string, took string) error {
+	head := []string{"Result: passed"}
+	if reason != "" {
+		head = []string{"Result: refused", "Reason: " + strings.ReplaceAll(reason, "\n", " ")}
+	}
+	head = append(head, "Checked: "+r.start.UTC().Format(time.RFC3339), "Duration: "+took)
+	lines := append(head, r.lines...)
+	lines = append(lines, "Log: "+filepath.Base(r.Dir))
+	return os.WriteFile(filepath.Join(r.Dir, resultFile), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+}
+
+// prune deletes records from before a time. A failure only costs space.
+func prune(gate string, before time.Time) {
+	entries, err := os.ReadDir(runsDir(gate))
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && info.ModTime().Before(before) {
+			_ = os.RemoveAll(filepath.Join(runsDir(gate), e.Name()))
+		}
+	}
+}
+
+// Publish attaches the result of an accepted push to its commit. It has to run
+// after the push, because git allows no other ref updates during one.
+func Publish(ctx context.Context, gate, commit string) error {
+	found, err := filepath.Glob(filepath.Join(runsDir(gate), "*-"+commit+"-*", resultFile))
+	if err != nil {
+		return err
+	}
+	if len(found) == 0 {
+		return errors.New("there is no result for " + commit)
+	}
+	sort.Strings(found) // The names start with the time, so the latest is last.
+	repo := git.At(gate)
+	for attempt := 1; ; attempt++ {
+		_, err = repo.Run(ctx, "-c", "user.name="+app.Product, "-c", "user.email="+app.Product+"@localhost",
+			"notes", "--ref="+NotesRef, "add", "--force", "--file="+found[len(found)-1], commit)
+		if err == nil || attempt == 5 {
+			break
+		}
+		// Another push may be writing its own note.
+		time.Sleep(time.Duration(attempt) * 100 * time.Millisecond)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot write the git note: %w", err)
+	}
+	return nil
+}
