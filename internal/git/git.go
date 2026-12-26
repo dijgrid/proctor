@@ -44,8 +44,9 @@ func ExitCode(err error) int {
 
 // Repo runs git in one directory.
 type Repo struct {
-	Dir string
-	Env []string
+	Dir   string
+	Env   []string
+	Input string // What git reads on its standard input.
 }
 
 // At returns a Repo for dir that ignores any repository named by the
@@ -56,6 +57,9 @@ func At(dir string) Repo { return Repo{Dir: dir, Env: CleanEnv()} }
 func (r Repo) Run(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Env = r.Dir, r.Env
+	if r.Input != "" {
+		cmd.Stdin = strings.NewReader(r.Input)
+	}
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err := cmd.Run()

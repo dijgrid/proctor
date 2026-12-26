@@ -83,8 +83,20 @@ func NewCheckout(ctx context.Context, name, commit string, objectDirs []string) 
 			return nil, err
 		}
 	}
+	lfs, err := c.UsesLFS(ctx, commit)
+	if err != nil {
+		return nil, err
+	}
+	if lfs {
+		// Git LFS finds the content next to the object stores.
+		for _, kv := range lfsFilter {
+			if _, err := c.Run(ctx, "config", kv[0], kv[1]); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if _, err := c.Run(ctx, "checkout", "--quiet", "--detach", commit); err != nil {
-		return nil, fmt.Errorf("cannot check out %s: %w", commit, err)
+		return nil, fmt.Errorf("cannot check out %s: %w", commit, explainLFS(err))
 	}
 	return c, nil
 }

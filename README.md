@@ -144,7 +144,9 @@ If a project has a `.planfs` folder, `proctor init` adds a check that every new 
 
 #### Submodules and Git LFS
 
-The checkout is a new repository with no remotes. A project with submodules can fetch them in its first check, if their URLs are absolute. Git LFS files are not handled yet.
+The checkout is a new repository with no remotes. A project with submodules can fetch them in its first check, if their URLs are absolute.
+
+Projects with Git LFS need [`git lfs`](https://git-lfs.com) installed on the computer with the gate. `proctor init` copies the files on `main` to the gate, a push brings the new ones, and they go to GitHub before the commits that need them. The gate keeps its own copy of these files, so allow for the disk space.
 
 ### Known limits
 

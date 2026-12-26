@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/dijgrid/proctor/internal/app"
@@ -60,8 +61,10 @@ func prepare(ctx context.Context, p *ui.Printer, action string, args []string) (
 	if err != nil {
 		return nil, err
 	}
-	if c.checkout, err = git.NewCheckout(ctx, c.gate.project(), c.commit, []string{objects}); err != nil {
-		return nil, err
+	// The gate has the content of Git LFS files that were pushed from elsewhere.
+	stores := []string{objects, filepath.Join(c.gate.path, "objects")}
+	if c.checkout, err = git.NewCheckout(ctx, c.gate.project(), c.commit, stores); err != nil {
+		return nil, explainLFS(err, "Get it, then try again:", "git lfs fetch --all")
 	}
 	if err := c.merge(ctx, p); err != nil {
 		closeCheckout(p, c.checkout)
@@ -69,6 +72,19 @@ func prepare(ctx context.Context, p *ui.Printer, action string, args []string) (
 	}
 	p.Blank()
 	return c, nil
+}
+
+// explainLFS says what to do if a checkout failed because of Git LFS.
+func explainLFS(err error, hint string, steps ...string) error {
+	var missing *git.MissingLFSFile
+	switch {
+	case errors.Is(err, git.ErrNoLFS):
+		return &problem{what: "This project uses Git LFS, which is not installed on this computer.",
+			hint: "Install it, then try again: https://git-lfs.com"}
+	case errors.As(err, &missing):
+		return &problem{what: "The content of the Git LFS file " + missing.Name + " is missing.", hint: hint, steps: steps}
+	}
+	return err
 }
 
 // closeCheckout deletes a checkout, and says so if that fails. It does not

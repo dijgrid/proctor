@@ -198,7 +198,8 @@ func land(ctx context.Context, p *ui.Printer, gatePath string, incoming git.Repo
 	}
 	checkout, err := git.NewCheckout(ctx, projectName(gatePath), u.new, objects)
 	if err != nil {
-		return err
+		return explainLFS(err, "Send it to the gate, then push again. In a clone of the gate, the remote is origin:",
+			"git lfs install", "git lfs push --all "+remoteName+" HEAD")
 	}
 	defer closeCheckout(p, checkout)
 

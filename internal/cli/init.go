@@ -136,6 +136,11 @@ func runInit(ctx context.Context, args []string) error {
 	if err := showResults(ctx, repo); err != nil {
 		return err
 	}
+	if mainCommit != "" {
+		if err := sendLFS(ctx, p, repo, mainCommit); err != nil {
+			return err
+		}
+	}
 	if err := setUpMirror(ctx, p, repo, gate, *mirrorTo); err != nil {
 		return err
 	}
@@ -179,6 +184,26 @@ func runInit(ctx context.Context, args []string) error {
 	} else {
 		p.Steps("Test your branch, then land it:", app.Command+" check", "git push "+remoteName+" HEAD:"+app.Branch)
 	}
+	return nil
+}
+
+// sendLFS gives the gate the content of the project's Git LFS files, which
+// fetching main into it left behind.
+func sendLFS(ctx context.Context, p *ui.Printer, repo git.Repo, commit string) error {
+	uses, err := repo.UsesLFS(ctx, commit)
+	if errors.Is(err, git.ErrNoLFS) {
+		p.Warn("This project uses Git LFS, which is not installed. Until it is, every push to " + app.Branch + " is refused: https://git-lfs.com")
+		return nil
+	}
+	if err != nil || !uses {
+		return err
+	}
+	// Few clones have the content of every old commit, and the gate can do
+	// without it.
+	if _, err := repo.Run(ctx, "-c", "lfs.allowincompletepush=true", "lfs", "push", "--all", remoteName, branchRef); err != nil {
+		return err
+	}
+	p.Item("✅", "Copied the project's Git LFS files to the gate")
 	return nil
 }
 
