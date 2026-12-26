@@ -128,3 +128,28 @@ func TestMirrorSetting(t *testing.T) {
 	}
 	p.contains(p.ok(p.proctor("init", "--mirror", "origin")), "does not work yet")
 }
+
+func TestStatusKnowsWhatTheMirrorHas(t *testing.T) {
+	const behind = "does not have the latest main yet"
+	p, hub := withGitHub(t)
+	p.ok(p.proctor("init"))
+	if out := p.ok(p.proctor("status")); strings.Contains(out, behind) {
+		t.Errorf("GitHub has everything right after setup, but:\n%s", out)
+	}
+
+	// Another mirror starts from what it has itself.
+	empty := hub + ".empty"
+	p.git("init", "--quiet", "--bare", "--initial-branch=main", empty)
+	p.ok(p.proctor("init", "--mirror", empty))
+	p.contains(p.ok(p.proctor("status")), behind)
+	p.ok(p.proctor("mirror"))
+	if out := p.ok(p.proctor("status")); strings.Contains(out, behind) {
+		t.Errorf("the mirror has caught up, but:\n%s", out)
+	}
+
+	// Work that landed before setup but never reached GitHub still counts.
+	p, _ = withGitHub(t)
+	p.commit("not on GitHub yet", map[string]string{"new": ""})
+	p.ok(p.proctor("init"))
+	p.contains(p.ok(p.proctor("status")), behind)
+}
