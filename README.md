@@ -8,7 +8,7 @@ Each project gets a local bare repository, the "gate", which is the only remote 
 
 ## Status
 
-The local gate works: setup, checks on every push to `main`, `proctor check` for feature branches, your sign-off on protected files, recorded results, and a copy on GitHub.
+The local gate works: setup, checks on every push to `main`, `proctor check` and `proctor land` for branches and pull requests, your sign-off on protected files, recorded results, and a copy on GitHub.
 
 ## Install
 
@@ -49,13 +49,20 @@ test: npm test
 
 The check file is protected, so approve it before the first push: `proctor approve`, then `git push gate main`.
 
+Setup also tells coding agents how to work with the gate, in a marked section of `AGENTS.md`. `CLAUDE.md` gets the same, or a pointer to `AGENTS.md` if there is no `CLAUDE.md` yet. Commit both. A file that already mentions Proctor is left alone, and running `proctor init` again brings the marked section up to date.
+
 Then work as usual:
 
 ```sh
 proctor check           # test the current branch as the gate would
 proctor check feature   # test any other branch
-git push gate main      # lands only if the checks pass
+proctor land            # merge the current branch with main and land it, if it passes
+proctor land feature    # land any other branch
+proctor land 407        # land pull request 407 from GitHub
+proctor status          # what is landing now, and how the last push went
 ```
+
+A plain `git push gate main` does the same as `proctor land` on a branch that has the latest `main` in it.
 
 An agent can also work in its own clone of the gate, where the gate is `origin`. Gates live in `~/.proctor/gates`; set `PROCTOR_HOME` to keep them elsewhere. If you move or reinstall `proctor`, run `proctor init` again in the project.
 
@@ -64,6 +71,14 @@ An agent can also work in its own clone of the gate, where the gate is `origin`.
 * **Pushes to `main`** are checked in a clean checkout before `main` moves. If a check fails, the push is refused. Deleting `main` or dropping commits from it is always refused.
 * **Other branches and tags** are stored without being checked.
 * **`proctor check`** makes the same clean checkout of a branch's latest commit, after merging in the current `main`. Uncommitted changes are left out.
+
+### Landing
+
+`proctor land` merges the branch into the gate's latest `main`, in a clean checkout, and pushes the result to the gate. Your own branches and files stay as they are. If `main` moves in the meantime, it starts over with the new one.
+
+* **It runs in the background,** and the command only shows its output. If the command is cut off, as coding agents' tools do after a few minutes, the landing goes on. `proctor status --wait` or the same `proctor land` picks it up again, and `proctor land --stop` stops it. The computer has to stay awake.
+* **Merges** carry your Git name and email address. They are not signed, because nobody may be there to unlock the key.
+* **Pull requests** come from the GitHub repository that the gate copies to. GitHub marks one as merged when the copy arrives there. Proctor can't see which branch a pull request is for or whether it is still open, so check that first.
 
 ### Results
 
@@ -81,7 +96,9 @@ Notes (proctor):
 
 If a push has several commits, the checks run on the last one, and that is where the note goes. A clone of the gate doesn't fetch notes until you run `git config --add remote.origin.fetch '+refs/notes/proctor*:refs/notes/proctor*'` and `git config notes.displayRef 'refs/notes/proctor*'` in it.
 
-The full output of the checks is in the gate, in `runs/<log>`. So are the results of refused pushes, whose commits never enter the repository. The gate deletes both after 90 days. The notes stay.
+The gate doesn't repeat checks that just passed. If `proctor check` passed on the same commit, with the same `main`, in the last 24 hours, a push lands without running them again. The note then has a `Reused` line. A branch that lacks the latest `main` is always checked again, because landing it makes a new merge.
+
+The full output of the checks is in the gate, in `runs/<log>`. So are the results of refused pushes, whose commits never enter the repository. The gate deletes both after 90 days. The notes stay. When `proctor check` fails, it keeps its full output for as long and says where.
 
 ### The copy on GitHub
 
@@ -121,10 +138,21 @@ A file that a check depends on is only protected if you list it. With `test: npm
 ### How checks run
 
 * They run in order from the root of the checkout, and stop at the first failure.
+* Only one landing runs at a time on a computer, whatever its project, so that landings don't slow each other down or collide. The others wait for their turn. A push whose `main` moved while it waited is refused right away, and `proctor land` then merges the new `main` and tries again.
 * Every command runs as `sh -e -c "<command>"` on macOS, Linux and Windows, so one file works on all three. A command that needs PowerShell can call it.
 * Files have the line endings they were committed with, whatever `core.autocrlf` says, so checks see the same files on every system. If a project needs CRLF for a file, set `eol=crlf` in `.gitattributes`.
 * `CI=true` is set, as on most CI services.
 * `PROCTOR_COMMITS` names the commits that would land, for checks that have rules about commits: `git log $PROCTOR_COMMITS`. `PROCTOR_BASE` is the commit `main` is at, or empty if there is no `main` yet.
+
+#### Private email addresses
+
+GitHub can refuse commits that show an email address you keep private. By then they are on the gate's `main`, so copying stops there. This check refuses them earlier:
+
+```
+emails: ! git log --format='%ae%n%ce' $PROCTOR_COMMITS | grep -vE '^noreply@|@users\.noreply\.github\.com$'
+```
+
+It lets only GitHub's noreply addresses and those of bots such as `noreply@example.com` through, so it doesn't suit a project where others commit with their own addresses.
 
 #### PlanFS
 
@@ -132,12 +160,14 @@ If a project has a `.planfs` folder, `proctor init` adds a check that every new 
 
 #### Submodules and Git LFS
 
-The checkout is a new repository with no remotes. A project with submodules can fetch them in its first check, if their URLs are absolute. Git LFS files are not handled yet.
+The checkout is a new repository with no remotes. A project with submodules can fetch them in its first check, if their URLs are absolute.
+
+Projects with Git LFS need [`git lfs`](https://git-lfs.com) installed on the computer with the gate. `proctor init` copies the files on `main` to the gate, a push brings the new ones, and they go to GitHub before the commits that need them. The gate keeps its own copy of these files, so allow for the disk space.
 
 ### Known limits
 
-* An agent that runs as your own user can get around the gate. It could change the gate's files, including the key it accepts, or push to GitHub directly with your sign-in. The gate stops accidents and shortcuts, not a determined agent. To close the most likely shortcut, send pushes to `origin` to the gate with the command that `proctor init` prints.
-* Checks from different pushes can run at the same time, so they can collide over ports, containers or databases.
+* An agent that runs as your own user can get around the gate. It could change the gate's files, including the key it accepts and the passes it reuses, or push to GitHub directly with your sign-in. The gate stops accidents and shortcuts, not a determined agent. To close the most likely shortcut, send pushes to `origin` to the gate with the command that `proctor init` prints.
+* `proctor check` doesn't wait for its turn, so its checks can collide with those of a landing over ports, containers or databases.
 
 ## Develop
 

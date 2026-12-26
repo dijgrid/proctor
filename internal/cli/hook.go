@@ -140,7 +140,6 @@ func recordLanding(ctx context.Context, p *ui.Printer, gatePath string, u refUpd
 	// Until the push is accepted, its objects are in a separate directory that
 	// only git commands with the hook's own environment can see.
 	incoming := git.Repo{Dir: gatePath, Env: os.Environ()}
-	start := time.Now()
 	landErr := land(ctx, p, gatePath, incoming, u, run)
 	reason := ""
 	if landErr != nil {
@@ -148,7 +147,7 @@ func recordLanding(ctx context.Context, p *ui.Printer, gatePath string, u refUpd
 		// Once the push is refused, this is all that is left of the commit.
 		run.Add("Commit", describe(context.WithoutCancel(ctx), incoming, u.new))
 	}
-	if err := run.Finish(reason, ui.Duration(time.Since(start))); err != nil && landErr == nil {
+	if err := run.Finish(reason, ui.Duration(run.Took())); err != nil && landErr == nil {
 		return fmt.Errorf("cannot record this push: %w", err)
 	}
 	return landErr
@@ -190,6 +189,11 @@ func land(ctx context.Context, p *ui.Printer, gatePath string, incoming git.Repo
 		}
 		run.Add("Approved", strings.Join(change.Paths, ", "))
 	}
+	turn, err := takeTurn(ctx, p, gatePath, u)
+	if err != nil {
+		return err
+	}
+	run.Restart()
 	p.Blank()
 
 	objects := []string{filepath.Join(gatePath, "objects")}
@@ -198,9 +202,26 @@ func land(ctx context.Context, p *ui.Printer, gatePath string, incoming git.Repo
 	}
 	checkout, err := git.NewCheckout(ctx, projectName(gatePath), u.new, objects)
 	if err != nil {
-		return err
+		return explainLFS(err, "Send it to the gate, then push again. In a clone of the gate, the remote is origin:",
+			"git lfs install", "git lfs push --all "+remoteName+" HEAD")
 	}
 	defer closeCheckout(p, checkout)
+
+	// The checkout is made even if the checks are not run again, because it
+	// shows that the gate has everything the commit needs.
+	pass, err := record.FindPass(gatePath, base, u.new)
+	if err != nil {
+		return err
+	}
+	if pass != nil {
+		for _, c := range pass.Checks {
+			run.Add("Check", c)
+		}
+		run.Add("Reused", "the checks ran in "+app.Command+" check at "+pass.Time.UTC().Format(time.RFC3339))
+		p.Good(fmt.Sprintf("%s passed in %s check %s, and nothing has changed. Landing %s on %s.",
+			ui.Count(len(pass.Checks), "check"), app.Command, ago(pass.Time), short(u.new), app.Branch))
+		return turn.passed()
+	}
 
 	start := time.Now()
 	results, err := exam{checkout, base, u.new, run.Dir, false}.run(ctx, p)
@@ -216,5 +237,5 @@ func land(ctx context.Context, p *ui.Printer, gatePath string, incoming git.Repo
 	p.Blank()
 	p.Good(fmt.Sprintf("%s passed in %s. Landing %s on %s.",
 		ui.Count(len(results), "check"), ui.Duration(time.Since(start)), short(u.new), app.Branch))
-	return nil
+	return turn.passed()
 }

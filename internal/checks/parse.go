@@ -64,4 +64,8 @@ const Starter = `# Checks that must pass before a push can land on main.
 #   lint: npm run lint
 #   test: npm test
 #   build: npm run build
+#
+# GitHub can refuse commits that show an email address you keep private. This
+# check stops every address but GitHub's noreply ones before they land:
+#   emails: ! git log --format='%ae%n%ce' $PROCTOR_COMMITS | grep -vE '^noreply@|@users\.noreply\.github\.com$'
 `

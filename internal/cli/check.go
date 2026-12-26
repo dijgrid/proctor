@@ -11,6 +11,7 @@ import (
 
 	"github.com/dijgrid/proctor/internal/app"
 	"github.com/dijgrid/proctor/internal/approval"
+	"github.com/dijgrid/proctor/internal/record"
 	"github.com/dijgrid/proctor/internal/ui"
 )
 
@@ -19,18 +20,9 @@ func runCheck(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("check", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	verbose := flags.Bool("verbose", false, "")
-	// The flag package stops at the first argument, but "check branch --verbose"
-	// is just as natural as the reverse.
-	var branches []string
-	for rest := args; ; {
-		if err := flags.Parse(rest); err != nil {
-			return usage(err.Error())
-		}
-		if flags.NArg() == 0 {
-			break
-		}
-		branches = append(branches, flags.Arg(0))
-		rest = flags.Args()[1:]
+	branches, err := parseMixed(flags, args)
+	if err != nil {
+		return err
 	}
 
 	p := ui.New(os.Stdout)
@@ -44,13 +36,32 @@ func runCheck(ctx context.Context, args []string) error {
 		return err
 	}
 
-	start := time.Now()
-	results, err := exam{c.checkout, c.main, c.commit, c.checkout.Root(), *verbose}.run(ctx, p)
+	// The logs outlive the checkout, so that reading more of a failure does not
+	// take another run.
+	run, err := record.StartCheck(c.gate.path, c.commit)
 	if err != nil {
-		if errors.Is(err, errReported) && !*verbose {
-			p.Steps("After fixing and committing it, check again. For the full output:", app.Command+" check --verbose")
+		return fmt.Errorf("cannot keep the output of the checks: %w", err)
+	}
+	start := time.Now()
+	results, err := exam{c.checkout, c.main, c.commit, run.Dir, *verbose}.run(ctx, p)
+	if err != nil {
+		if errors.Is(err, errReported) && len(results) > 0 {
+			p.Line(p.Dim("Full output: " + run.Dir))
+			p.Item("💡", "Fix it, commit the fix, and check again.")
+		} else {
+			run.Discard()
 		}
 		return err
+	}
+	run.Discard()
+	if !c.behind { // Otherwise this tested a merge, which will be made anew.
+		var lines []string
+		for _, r := range results {
+			lines = append(lines, r.Name+" "+r.Outcome)
+		}
+		if err := record.SavePass(c.gate.path, c.main, c.commit, lines); err != nil {
+			p.Warn("The gate will run these checks again, because the result could not be stored: " + err.Error())
+		}
 	}
 	p.Blank()
 	p.Good(fmt.Sprintf("%s passed in %s", ui.Count(len(results), "check"), ui.Duration(time.Since(start))))
@@ -68,4 +79,20 @@ func runCheck(ctx context.Context, args []string) error {
 	}
 	c.showLanding(p)
 	return nil
+}
+
+// parseMixed parses flags and returns the other arguments. The flag package
+// stops at the first of those, but "check branch --verbose" is just as natural
+// as the reverse.
+func parseMixed(flags *flag.FlagSet, args []string) (others []string, err error) {
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, usage(err.Error())
+		}
+		if flags.NArg() == 0 {
+			return others, nil
+		}
+		others = append(others, flags.Arg(0))
+		args = flags.Args()[1:]
+	}
 }

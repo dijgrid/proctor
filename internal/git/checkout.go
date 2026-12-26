@@ -83,16 +83,28 @@ func NewCheckout(ctx context.Context, name, commit string, objectDirs []string) 
 			return nil, err
 		}
 	}
+	lfs, err := c.UsesLFS(ctx, commit)
+	if err != nil {
+		return nil, err
+	}
+	if lfs {
+		// Git LFS finds the content next to the object stores.
+		for _, kv := range lfsFilter {
+			if _, err := c.Run(ctx, "config", kv[0], kv[1]); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if _, err := c.Run(ctx, "checkout", "--quiet", "--detach", commit); err != nil {
-		return nil, fmt.Errorf("cannot check out %s: %w", commit, err)
+		return nil, fmt.Errorf("cannot check out %s: %w", commit, explainLFS(err))
 	}
 	return c, nil
 }
 
-// Merge merges commit into the checkout.
-func (c *Checkout) Merge(ctx context.Context, commit string) error {
-	_, err := c.Run(ctx, "-c", "user.name=proctor", "-c", "user.email=proctor@localhost",
-		"merge", "--quiet", "--no-edit", "--no-gpg-sign", commit)
+// Merge merges commit into the checkout. The merge is not signed, because
+// nobody may be there to unlock the key.
+func (c *Checkout) Merge(ctx context.Context, commit, message string) error {
+	_, err := c.Run(ctx, "merge", "--quiet", "--no-ff", "--no-gpg-sign", "--message", message, commit)
 	if err == nil {
 		return nil
 	}

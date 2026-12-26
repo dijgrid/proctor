@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/dijgrid/proctor/internal/app"
@@ -41,11 +43,19 @@ func (e *reportedError) Is(target error) bool { return target == errReported }
 // failure and 2 for a mistake in the command line.
 func Main(args []string) int {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// If whoever pushed is gone, the next line of output has nowhere to go.
+	// Without this the hook would die on the spot and leave its checkout.
+	if command := strings.Join(args[:min(1, len(args))], ""); command == "hook" {
+		ctx, cancel = signal.NotifyContext(ctx, syscall.SIGPIPE)
+	}
 	defer cancel()
 
 	command := "help"
 	if len(args) > 0 {
 		command, args = args[0], args[1:]
+	}
+	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+		command = "help"
 	}
 	var err error
 	switch command {
@@ -53,6 +63,10 @@ func Main(args []string) int {
 		err = runInit(ctx, args)
 	case "check":
 		err = runCheck(ctx, args)
+	case "land":
+		err = runLand(ctx, args)
+	case "status":
+		err = runStatus(ctx, args)
 	case "approve":
 		err = runApprove(ctx, args)
 	case "mirror":
@@ -105,6 +119,8 @@ func printHelp() {
 	for _, c := range [][2]string{
 		{"init", "Set up a gate for the project in this directory"},
 		{"check [branch]", "Test a branch as the gate would, merged with the latest " + app.Branch},
+		{"land [branch]", "Merge a branch with the latest " + app.Branch + " and land it, if it passes"},
+		{"status", "Show what is landing now and how the last push went"},
 		{"approve [branch]", "Sign off on a branch's changes to protected files (people only)"},
 		{"mirror", "Copy accepted work to GitHub now, if it has fallen behind"},
 		{"version", "Show the version"},
@@ -117,7 +133,10 @@ func printHelp() {
 	p.Line(p.Cyan(fmt.Sprintf("%-26s", "init --name <name>")) + "Name the gate something other than the directory")
 	p.Line(p.Cyan(fmt.Sprintf("%-26s", "init --mirror <remote>")) + "Mirror to this remote or address, or to nothing with \"off\"")
 	p.Line(p.Cyan(fmt.Sprintf("%-26s", "check --verbose")) + "Show the full output of every check")
+	p.Line(p.Cyan(fmt.Sprintf("%-26s", "land --stop [branch]")) + "Stop a landing")
+	p.Line(p.Cyan(fmt.Sprintf("%-26s", "status --wait [branch]")) + "Follow a landing to its end, and fail if it does")
 	p.Blank()
+	p.Line(p.Dim("A branch can also be the number of a pull request on GitHub."))
 	p.Line(p.Dim("Checks are listed in " + app.ChecksFile + ", one \"name: command\" per line."))
 	p.Line(p.Dim("Everything in .proctor is protected. List more files in " + approval.ListFile + "."))
 }

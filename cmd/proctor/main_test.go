@@ -393,7 +393,7 @@ func TestFeatureBranch(t *testing.T) {
 	p.git("switch", "--quiet", "main")
 	p.approve(p.commit("add b", map[string]string{"b": "", ".proctor/checks": "both: test -e b\n"}))
 	p.ok(p.push("main"))
-	p.contains(p.ok(p.proctor("check", "feature")), "merged with main", "1 check passed", "git merge gate/main")
+	p.contains(p.ok(p.proctor("check", "feature")), "merged with main", "1 check passed", "proctor land feature")
 
 	// A clone has the gate as origin, and the branch only as a remote branch.
 	p.ok(p.run("git", "clone", "--quiet", p.gatePath(), "../clone"))
@@ -487,5 +487,7 @@ func TestUsage(t *testing.T) {
 	p := newProject(t)
 	p.fails(p.proctor("frobnicate"), "unknown command")
 	p.fails(p.proctor("check"), "no gate yet", "proctor init")
-	p.contains(p.ok(p.proctor()), "check [branch]")
+	for _, args := range [][]string{nil, {"check", "--help"}, {"init", "-h"}} {
+		p.contains(p.ok(p.proctor(args...)), "check [branch]")
+	}
 }

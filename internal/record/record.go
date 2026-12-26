@@ -44,18 +44,40 @@ type Run struct {
 func runsDir(gate string) string { return filepath.Join(gate, "runs") }
 
 // Start begins the record of a push and clears out old ones.
-func Start(gate, commit string) (*Run, error) {
+func Start(gate, commit string) (*Run, error) { return start(runsDir(gate), commit) }
+
+// StartCheck makes a place for the output of the check command. It is apart
+// from the records of pushes, because the gate decided nothing.
+func StartCheck(gate, commit string) (*Run, error) {
+	return start(filepath.Join(gate, "checks"), commit)
+}
+
+// LandingsDir holds the landings that ran in the background, next to the gate.
+const LandingsDir = "landings"
+
+// StartLanding makes a place for one of those.
+func StartLanding(gate, commit string) (*Run, error) {
+	return start(filepath.Join(gate, LandingsDir), commit)
+}
+
+func start(parent, commit string) (*Run, error) {
 	now := time.Now()
-	if err := os.MkdirAll(runsDir(gate), 0o755); err != nil {
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return nil, err
 	}
-	prune(gate, now.Add(-keep))
-	dir, err := os.MkdirTemp(runsDir(gate), now.UTC().Format("20060102-150405")+"-"+commit+"-")
+	prune(parent, now.Add(-keep))
+	dir, err := os.MkdirTemp(parent, now.UTC().Format("20060102-150405")+"-"+commit+"-")
 	if err != nil {
 		return nil, err
 	}
 	return &Run{Dir: dir, start: now}, nil
 }
+
+// Restart sets the clock back to zero, once a push has waited for its turn.
+func (r *Run) Restart() { r.start = time.Now() }
+
+// Took is the time on the clock.
+func (r *Run) Took() time.Duration { return time.Since(r.start) }
 
 // Add adds a line to the result.
 func (r *Run) Add(name, value string) {
@@ -75,15 +97,56 @@ func (r *Run) Finish(reason string, took string) error {
 	return os.WriteFile(filepath.Join(r.Dir, resultFile), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 }
 
+// Result is how a push ended.
+type Result struct {
+	Dir    string
+	Reason string // Why it was refused, or "".
+	Commit string // The refused commit.
+	Ended  time.Time
+}
+
+// Last returns the result of the latest push to main, or nil if there is none.
+func Last(gate string) (*Result, error) {
+	found, err := filepath.Glob(filepath.Join(runsDir(gate), "*", resultFile))
+	if err != nil {
+		return nil, err
+	}
+	var last *Result
+	for _, file := range found {
+		if info, err := os.Stat(file); err == nil && (last == nil || info.ModTime().After(last.Ended)) {
+			last = &Result{Dir: filepath.Dir(file), Ended: info.ModTime()}
+		}
+	}
+	if last == nil {
+		return nil, nil
+	}
+	text, err := os.ReadFile(filepath.Join(last.Dir, resultFile))
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(text), "\n") {
+		switch name, value, _ := strings.Cut(line, ": "); name {
+		case "Reason":
+			last.Reason = value
+		case "Commit":
+			last.Commit = value
+		}
+	}
+	return last, nil
+}
+
+// Discard deletes a record that is not worth keeping.
+func (r *Run) Discard() { _ = os.RemoveAll(r.Dir) }
+
 // prune deletes records from before a time. A failure only costs space.
-func prune(gate string, before time.Time) {
-	entries, err := os.ReadDir(runsDir(gate))
+func prune(parent string, before time.Time) {
+	entries, err := os.ReadDir(parent)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && info.ModTime().Before(before) {
-			_ = os.RemoveAll(filepath.Join(runsDir(gate), e.Name()))
+			_ = os.RemoveAll(filepath.Join(parent, e.Name()))
 		}
 	}
 }

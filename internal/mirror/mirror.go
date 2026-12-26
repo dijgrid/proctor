@@ -107,6 +107,9 @@ func (m *Mirror) Push(ctx context.Context) error {
 	if notes != "" {
 		refs = append(refs, notes+":"+record.NotesRef)
 	}
+	if err := m.pushLFS(ctx, commit); err != nil {
+		return err
+	}
 	if err := m.push(ctx, append([]string{"--atomic"}, refs...)...); err != nil {
 		// Another push may have sent this commit and more in the meantime.
 		if pending, pendingErr := m.Pending(ctx); pendingErr == nil && pending == "" {
@@ -116,6 +119,36 @@ func (m *Mirror) Push(ctx context.Context) error {
 	}
 	_, err = m.gate.Run(ctx, "update-ref", sentRef, commit)
 	return err
+}
+
+// pushLFS sends the content of Git LFS files, which has to be there before the
+// commits that need it. Git does this in a hook, but push keeps hooks out.
+func (m *Mirror) pushLFS(ctx context.Context, commit string) error {
+	uses, err := m.gate.UsesLFS(ctx, commit)
+	if err != nil || !uses {
+		return err
+	}
+	sent, err := m.gate.Commit(ctx, sentRef)
+	if err != nil {
+		return err
+	}
+	if sent == "" {
+		sent = git.ZeroOID
+	}
+	repo := m.project(ctx)
+	address, err := repo.Run(ctx, "ls-remote", "--get-url", m.url) // This applies the project's insteadOf.
+	if err != nil {
+		return err
+	}
+	storage := []string{"-c", "lfs.storage=" + filepath.ToSlash(git.LFSStorage(m.gate.Dir))}
+	if local := git.LFSAddress(address); local != address {
+		// The setting would apply to the receiving side too. Another directory
+		// needs no sign-in, so the gate can send the files itself.
+		repo, address, storage = m.gate, local, nil
+	}
+	repo.Input = fmt.Sprintf("%[1]s %[2]s %[1]s %[3]s\n", branch, commit, sent)
+	_, err = repo.Run(ctx, append(storage, "lfs", "pre-push", address, address)...)
+	return m.explain(err)
 }
 
 // Test finds out whether a push would be accepted, without sending anything.
