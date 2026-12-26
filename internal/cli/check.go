@@ -54,6 +54,15 @@ func runCheck(ctx context.Context, args []string) error {
 		return err
 	}
 	run.Discard()
+	if !c.behind { // Otherwise this tested a merge, which will be made anew.
+		var lines []string
+		for _, r := range results {
+			lines = append(lines, r.Name+" "+r.Outcome)
+		}
+		if err := record.SavePass(c.gate.path, c.main, c.commit, lines); err != nil {
+			p.Warn("The gate will run these checks again, because the result could not be stored: " + err.Error())
+		}
+	}
 	p.Blank()
 	p.Good(fmt.Sprintf("%s passed in %s", ui.Count(len(results), "check"), ui.Duration(time.Since(start))))
 	if change != nil {

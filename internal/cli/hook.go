@@ -207,6 +207,22 @@ func land(ctx context.Context, p *ui.Printer, gatePath string, incoming git.Repo
 	}
 	defer closeCheckout(p, checkout)
 
+	// The checkout is made even if the checks are not run again, because it
+	// shows that the gate has everything the commit needs.
+	pass, err := record.FindPass(gatePath, base, u.new)
+	if err != nil {
+		return err
+	}
+	if pass != nil {
+		for _, c := range pass.Checks {
+			run.Add("Check", c)
+		}
+		run.Add("Reused", "the checks ran in "+app.Command+" check at "+pass.Time.UTC().Format(time.RFC3339))
+		p.Good(fmt.Sprintf("%s passed in %s check %s, and nothing has changed. Landing %s on %s.",
+			ui.Count(len(pass.Checks), "check"), app.Command, ago(pass.Time), short(u.new), app.Branch))
+		return turn.passed()
+	}
+
 	start := time.Now()
 	results, err := exam{checkout, base, u.new, run.Dir, false}.run(ctx, p)
 	for _, r := range results {

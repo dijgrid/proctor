@@ -8,7 +8,7 @@ Each project gets a local bare repository, the "gate", which is the only remote 
 
 ## Status
 
-The local gate works: setup, checks on every push to `main`, `proctor check` for feature branches, your sign-off on protected files, recorded results, and a copy on GitHub.
+The local gate works: setup, checks on every push to `main`, `proctor check` and `proctor land` for branches and pull requests, your sign-off on protected files, recorded results, and a copy on GitHub.
 
 ## Install
 
@@ -96,6 +96,8 @@ Notes (proctor):
 
 If a push has several commits, the checks run on the last one, and that is where the note goes. A clone of the gate doesn't fetch notes until you run `git config --add remote.origin.fetch '+refs/notes/proctor*:refs/notes/proctor*'` and `git config notes.displayRef 'refs/notes/proctor*'` in it.
 
+The gate doesn't repeat checks that just passed. If `proctor check` passed on the same commit, with the same `main`, in the last 24 hours, a push lands without running them again. The note then has a `Reused` line. A branch that lacks the latest `main` is always checked again, because landing it makes a new merge.
+
 The full output of the checks is in the gate, in `runs/<log>`. So are the results of refused pushes, whose commits never enter the repository. The gate deletes both after 90 days. The notes stay. When `proctor check` fails, it keeps its full output for as long and says where.
 
 ### The copy on GitHub
@@ -164,7 +166,7 @@ Projects with Git LFS need [`git lfs`](https://git-lfs.com) installed on the com
 
 ### Known limits
 
-* An agent that runs as your own user can get around the gate. It could change the gate's files, including the key it accepts, or push to GitHub directly with your sign-in. The gate stops accidents and shortcuts, not a determined agent. To close the most likely shortcut, send pushes to `origin` to the gate with the command that `proctor init` prints.
+* An agent that runs as your own user can get around the gate. It could change the gate's files, including the key it accepts and the passes it reuses, or push to GitHub directly with your sign-in. The gate stops accidents and shortcuts, not a determined agent. To close the most likely shortcut, send pushes to `origin` to the gate with the command that `proctor init` prints.
 * `proctor check` doesn't wait for its turn, so its checks can collide with those of a landing over ports, containers or databases.
 
 ## Develop
