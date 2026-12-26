@@ -47,6 +47,27 @@ func IsTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
 
 func (p *Printer) Writer() io.Writer { return p.w }
 
+// Colorful reports whether the output has colors.
+func (p *Printer) Colorful() bool { return p.color }
+
+// Plain returns a writer for output that was formatted elsewhere. It drops the
+// colors if this Printer has none.
+func (p *Printer) Plain() io.Writer { return plain{p} }
+
+type plain struct{ p *Printer }
+
+func (w plain) Write(data []byte) (int, error) {
+	text := string(data)
+	if !w.p.color {
+		text = Strip(text)
+	}
+	_, err := io.WriteString(w.p.w, text)
+	return len(data), err
+}
+
+// Strip removes colors and other terminal control sequences.
+func Strip(text string) string { return ansiRE.ReplaceAllString(text, "") }
+
 func (p *Printer) style(code, s string) string {
 	if !p.color || s == "" {
 		return s
@@ -193,7 +214,7 @@ var ansiRE = regexp.MustCompile("\x1b(\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(\x07|
 // Tail returns the last n lines of text as a terminal would have left them,
 // and how many lines came before.
 func Tail(text string, n int) (lines []string, hidden int) {
-	text = strings.TrimRight(ansiRE.ReplaceAllString(text, ""), " \t\r\n")
+	text = strings.TrimRight(Strip(text), " \t\r\n")
 	if text == "" {
 		return nil, 0
 	}

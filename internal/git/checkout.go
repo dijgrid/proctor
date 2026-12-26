@@ -101,10 +101,10 @@ func NewCheckout(ctx context.Context, name, commit string, objectDirs []string) 
 	return c, nil
 }
 
-// Merge merges commit into the checkout.
-func (c *Checkout) Merge(ctx context.Context, commit string) error {
-	_, err := c.Run(ctx, "-c", "user.name=proctor", "-c", "user.email=proctor@localhost",
-		"merge", "--quiet", "--no-edit", "--no-gpg-sign", commit)
+// Merge merges commit into the checkout. The merge is not signed, because
+// nobody may be there to unlock the key.
+func (c *Checkout) Merge(ctx context.Context, commit, message string) error {
+	_, err := c.Run(ctx, "merge", "--quiet", "--no-ff", "--no-gpg-sign", "--message", message, commit)
 	if err == nil {
 		return nil
 	}

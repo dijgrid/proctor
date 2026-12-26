@@ -56,8 +56,13 @@ Then work as usual:
 ```sh
 proctor check           # test the current branch as the gate would
 proctor check feature   # test any other branch
-git push gate main      # lands only if the checks pass
+proctor land            # merge the current branch with main and land it, if it passes
+proctor land feature    # land any other branch
+proctor land 407        # land pull request 407 from GitHub
+proctor status          # what is landing now, and how the last push went
 ```
+
+A plain `git push gate main` does the same as `proctor land` on a branch that has the latest `main` in it.
 
 An agent can also work in its own clone of the gate, where the gate is `origin`. Gates live in `~/.proctor/gates`; set `PROCTOR_HOME` to keep them elsewhere. If you move or reinstall `proctor`, run `proctor init` again in the project.
 
@@ -66,6 +71,14 @@ An agent can also work in its own clone of the gate, where the gate is `origin`.
 * **Pushes to `main`** are checked in a clean checkout before `main` moves. If a check fails, the push is refused. Deleting `main` or dropping commits from it is always refused.
 * **Other branches and tags** are stored without being checked.
 * **`proctor check`** makes the same clean checkout of a branch's latest commit, after merging in the current `main`. Uncommitted changes are left out.
+
+### Landing
+
+`proctor land` merges the branch into the gate's latest `main`, in a clean checkout, and pushes the result to the gate. Your own branches and files stay as they are. If `main` moves in the meantime, it starts over with the new one.
+
+* **It runs in the background,** and the command only shows its output. If the command is cut off, as coding agents' tools do after a few minutes, the landing goes on. `proctor status --wait` or the same `proctor land` picks it up again, and `proctor land --stop` stops it. The computer has to stay awake.
+* **Merges** carry your Git name and email address. They are not signed, because nobody may be there to unlock the key.
+* **Pull requests** come from the GitHub repository that the gate copies to. GitHub marks one as merged when the copy arrives there. Proctor can't see which branch a pull request is for or whether it is still open, so check that first.
 
 ### Results
 

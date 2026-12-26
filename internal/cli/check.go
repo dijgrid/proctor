@@ -20,18 +20,9 @@ func runCheck(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("check", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	verbose := flags.Bool("verbose", false, "")
-	// The flag package stops at the first argument, but "check branch --verbose"
-	// is just as natural as the reverse.
-	var branches []string
-	for rest := args; ; {
-		if err := flags.Parse(rest); err != nil {
-			return usage(err.Error())
-		}
-		if flags.NArg() == 0 {
-			break
-		}
-		branches = append(branches, flags.Arg(0))
-		rest = flags.Args()[1:]
+	branches, err := parseMixed(flags, args)
+	if err != nil {
+		return err
 	}
 
 	p := ui.New(os.Stdout)
@@ -79,4 +70,20 @@ func runCheck(ctx context.Context, args []string) error {
 	}
 	c.showLanding(p)
 	return nil
+}
+
+// parseMixed parses flags and returns the other arguments. The flag package
+// stops at the first of those, but "check branch --verbose" is just as natural
+// as the reverse.
+func parseMixed(flags *flag.FlagSet, args []string) (others []string, err error) {
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, usage(err.Error())
+		}
+		if flags.NArg() == 0 {
+			return others, nil
+		}
+		others = append(others, flags.Arg(0))
+		args = flags.Args()[1:]
+	}
 }

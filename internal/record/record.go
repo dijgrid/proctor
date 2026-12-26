@@ -52,6 +52,14 @@ func StartCheck(gate, commit string) (*Run, error) {
 	return start(filepath.Join(gate, "checks"), commit)
 }
 
+// LandingsDir holds the landings that ran in the background, next to the gate.
+const LandingsDir = "landings"
+
+// StartLanding makes a place for one of those.
+func StartLanding(gate, commit string) (*Run, error) {
+	return start(filepath.Join(gate, LandingsDir), commit)
+}
+
 func start(parent, commit string) (*Run, error) {
 	now := time.Now()
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -81,6 +89,44 @@ func (r *Run) Finish(reason string, took string) error {
 	lines := append(head, r.lines...)
 	lines = append(lines, "Log: "+filepath.Base(r.Dir))
 	return os.WriteFile(filepath.Join(r.Dir, resultFile), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+}
+
+// Result is how a push ended.
+type Result struct {
+	Dir    string
+	Reason string // Why it was refused, or "".
+	Commit string // The refused commit.
+	Ended  time.Time
+}
+
+// Last returns the result of the latest push to main, or nil if there is none.
+func Last(gate string) (*Result, error) {
+	found, err := filepath.Glob(filepath.Join(runsDir(gate), "*", resultFile))
+	if err != nil {
+		return nil, err
+	}
+	var last *Result
+	for _, file := range found {
+		if info, err := os.Stat(file); err == nil && (last == nil || info.ModTime().After(last.Ended)) {
+			last = &Result{Dir: filepath.Dir(file), Ended: info.ModTime()}
+		}
+	}
+	if last == nil {
+		return nil, nil
+	}
+	text, err := os.ReadFile(filepath.Join(last.Dir, resultFile))
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(text), "\n") {
+		switch name, value, _ := strings.Cut(line, ": "); name {
+		case "Reason":
+			last.Reason = value
+		case "Commit":
+			last.Commit = value
+		}
+	}
+	return last, nil
 }
 
 // Discard deletes a record that is not worth keeping.

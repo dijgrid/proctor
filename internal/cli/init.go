@@ -182,7 +182,7 @@ func runInit(ctx context.Context, args []string) error {
 		p.Steps("Next, list your checks in "+app.ChecksFile+", "+commit+", then:",
 			app.Command+" approve", "git push "+remoteName+" "+app.Branch)
 	} else {
-		p.Steps("Test your branch, then land it:", app.Command+" check", "git push "+remoteName+" HEAD:"+app.Branch)
+		p.Steps("Test your branch, then land it:", app.Command+" check", app.Command+" land")
 	}
 	return nil
 }

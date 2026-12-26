@@ -65,4 +65,17 @@ func TestLFS(t *testing.T) {
 	if got := p.lfsFiles(hub); got != 3 {
 		t.Errorf("the mirror has %d files; want 3", got)
 	}
+
+	// The branch from the clone lands, and so does a pull request whose file
+	// only GitHub has.
+	p.contains(p.ok(p.proctor("land", "feature")), "feature is on main")
+	p.dir = filepath.Join(filepath.Dir(p.dir), "clone")
+	p.commit("add e", map[string]string{"e.bin": "content of e\n"})
+	p.git("remote", "add", "hub", hub)
+	p.git("push", "--quiet", "hub", "HEAD:refs/pull/9/head")
+	p.dir = project
+	p.contains(p.ok(p.proctor("land", "9")), "pull request 9 is on main")
+	if gate, mirrored := p.lfsFiles(p.gatePath()), p.lfsFiles(hub); gate != 5 || mirrored != 5 {
+		t.Errorf("the gate has %d files and the mirror %d; want 5 and 5", gate, mirrored)
+	}
 }

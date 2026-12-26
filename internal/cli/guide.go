@@ -25,8 +25,9 @@ const guide = guideStart + `
 
 ` + "`" + app.Branch + "`" + ` is protected by a local gate, Proctor. It runs the checks in ` + "`" + app.ChecksFile + "`" + ` on every push to ` + "`" + app.Branch + "`" + ` and refuses the push if one fails.
 
-- Commit your work, then run ` + "`" + app.Command + ` check` + "`" + `. It tests your latest commit as the gate would, and prints the command that lands it.
-- Checks can take longer than your command timeout. Run ` + "`" + app.Command + ` check` + "`" + ` and the push in the background if you can.
+- To test your latest commit as the gate would, run ` + "`" + app.Command + ` check` + "`" + `.
+- To land a branch, commit your work and run ` + "`" + app.Command + ` land` + "`" + `, or ` + "`" + app.Command + ` land <number>` + "`" + ` for a pull request. It merges the latest ` + "`" + app.Branch + "`" + `, runs the checks and lands the result.
+- Landing can take longer than your command timeout, and goes on without you. ` + "`" + app.Command + ` status --wait` + "`" + ` picks it up again.
 - If a check fails, the output says what failed and where the full log is. Fix the cause. Do not weaken the check.
 - Never push to GitHub or merge there. The gate copies ` + "`" + app.Branch + "`" + ` to GitHub by itself.
 - Changes to protected files (` + "`.proctor/`" + ` and what ` + "`.proctor/protected`" + ` lists) need the approval of the person you work for. Ask them to run ` + "`" + app.Command + ` approve` + "`" + `, and do not run it yourself.
