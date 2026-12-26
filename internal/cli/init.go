@@ -157,6 +157,13 @@ func runInit(ctx context.Context, args []string) error {
 			p.Line("  " + p.Cyan(checks.PlanFSInstall))
 		}
 	}
+	guided, err := writeGuide(repo.Dir)
+	if err != nil {
+		return err
+	}
+	if len(guided) > 0 {
+		p.Item("✅", "Told coding agents about the gate in "+strings.Join(guided, " and ")+". Commit that too")
+	}
 	warnOtherRemotes(ctx, p, repo, gateURL)
 
 	p.Blank()

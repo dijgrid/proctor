@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"github.com/dijgrid/proctor/internal/app"
@@ -46,6 +47,9 @@ func Main(args []string) int {
 	command := "help"
 	if len(args) > 0 {
 		command, args = args[0], args[1:]
+	}
+	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+		command = "help"
 	}
 	var err error
 	switch command {

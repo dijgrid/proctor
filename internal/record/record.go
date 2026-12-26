@@ -44,13 +44,21 @@ type Run struct {
 func runsDir(gate string) string { return filepath.Join(gate, "runs") }
 
 // Start begins the record of a push and clears out old ones.
-func Start(gate, commit string) (*Run, error) {
+func Start(gate, commit string) (*Run, error) { return start(runsDir(gate), commit) }
+
+// StartCheck makes a place for the output of the check command. It is apart
+// from the records of pushes, because the gate decided nothing.
+func StartCheck(gate, commit string) (*Run, error) {
+	return start(filepath.Join(gate, "checks"), commit)
+}
+
+func start(parent, commit string) (*Run, error) {
 	now := time.Now()
-	if err := os.MkdirAll(runsDir(gate), 0o755); err != nil {
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return nil, err
 	}
-	prune(gate, now.Add(-keep))
-	dir, err := os.MkdirTemp(runsDir(gate), now.UTC().Format("20060102-150405")+"-"+commit+"-")
+	prune(parent, now.Add(-keep))
+	dir, err := os.MkdirTemp(parent, now.UTC().Format("20060102-150405")+"-"+commit+"-")
 	if err != nil {
 		return nil, err
 	}
@@ -75,15 +83,18 @@ func (r *Run) Finish(reason string, took string) error {
 	return os.WriteFile(filepath.Join(r.Dir, resultFile), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 }
 
+// Discard deletes a record that is not worth keeping.
+func (r *Run) Discard() { _ = os.RemoveAll(r.Dir) }
+
 // prune deletes records from before a time. A failure only costs space.
-func prune(gate string, before time.Time) {
-	entries, err := os.ReadDir(runsDir(gate))
+func prune(parent string, before time.Time) {
+	entries, err := os.ReadDir(parent)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && info.ModTime().Before(before) {
-			_ = os.RemoveAll(filepath.Join(runsDir(gate), e.Name()))
+			_ = os.RemoveAll(filepath.Join(parent, e.Name()))
 		}
 	}
 }

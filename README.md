@@ -49,6 +49,8 @@ test: npm test
 
 The check file is protected, so approve it before the first push: `proctor approve`, then `git push gate main`.
 
+Setup also tells coding agents how to work with the gate, in a marked section of `AGENTS.md`. `CLAUDE.md` gets the same, or a pointer to `AGENTS.md` if there is no `CLAUDE.md` yet. Commit both. A file that already mentions Proctor is left alone, and running `proctor init` again brings the marked section up to date.
+
 Then work as usual:
 
 ```sh
@@ -81,7 +83,7 @@ Notes (proctor):
 
 If a push has several commits, the checks run on the last one, and that is where the note goes. A clone of the gate doesn't fetch notes until you run `git config --add remote.origin.fetch '+refs/notes/proctor*:refs/notes/proctor*'` and `git config notes.displayRef 'refs/notes/proctor*'` in it.
 
-The full output of the checks is in the gate, in `runs/<log>`. So are the results of refused pushes, whose commits never enter the repository. The gate deletes both after 90 days. The notes stay.
+The full output of the checks is in the gate, in `runs/<log>`. So are the results of refused pushes, whose commits never enter the repository. The gate deletes both after 90 days. The notes stay. When `proctor check` fails, it keeps its full output for as long and says where.
 
 ### The copy on GitHub
 
@@ -125,6 +127,16 @@ A file that a check depends on is only protected if you list it. With `test: npm
 * Files have the line endings they were committed with, whatever `core.autocrlf` says, so checks see the same files on every system. If a project needs CRLF for a file, set `eol=crlf` in `.gitattributes`.
 * `CI=true` is set, as on most CI services.
 * `PROCTOR_COMMITS` names the commits that would land, for checks that have rules about commits: `git log $PROCTOR_COMMITS`. `PROCTOR_BASE` is the commit `main` is at, or empty if there is no `main` yet.
+
+#### Private email addresses
+
+GitHub can refuse commits that show an email address you keep private. By then they are on the gate's `main`, so copying stops there. This check refuses them earlier:
+
+```
+emails: ! git log --format='%ae%n%ce' $PROCTOR_COMMITS | grep -vE '^noreply@|@users\.noreply\.github\.com$'
+```
+
+It lets only GitHub's noreply addresses and those of bots such as `noreply@example.com` through, so it doesn't suit a project where others commit with their own addresses.
 
 #### PlanFS
 

@@ -487,5 +487,7 @@ func TestUsage(t *testing.T) {
 	p := newProject(t)
 	p.fails(p.proctor("frobnicate"), "unknown command")
 	p.fails(p.proctor("check"), "no gate yet", "proctor init")
-	p.contains(p.ok(p.proctor()), "check [branch]")
+	for _, args := range [][]string{nil, {"check", "--help"}, {"init", "-h"}} {
+		p.contains(p.ok(p.proctor(args...)), "check [branch]")
+	}
 }
