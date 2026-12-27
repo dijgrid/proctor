@@ -151,13 +151,29 @@ func (m *Mirror) pushLFS(ctx context.Context, commit string) error {
 	return m.explain(err)
 }
 
-// Test finds out whether a push would be accepted, without sending anything.
+// Test finds out whether a push would be accepted, without sending anything. It
+// also looks up which main the mirror has, since work can get there without the
+// gate, and the address may be new.
 func (m *Mirror) Test(ctx context.Context) error {
 	commit, err := m.gate.Commit(ctx, branch)
 	if err != nil || commit == "" {
 		return err
 	}
-	return m.push(ctx, "--dry-run", commit+":"+branch)
+	if err := m.push(ctx, "--dry-run", commit+":"+branch); err != nil {
+		return err
+	}
+	line, err := m.project(ctx).Run(ctx, "ls-remote", m.url, branch)
+	if err != nil {
+		return m.explain(err)
+	}
+	theirs, _, _ := strings.Cut(line, "\t")
+	if theirs != "" {
+		// The dry run was accepted, so what is there is part of the gate's main.
+		_, err = m.gate.Run(ctx, "update-ref", sentRef, theirs)
+	} else {
+		_, err = m.gate.Run(ctx, "update-ref", "-d", sentRef)
+	}
+	return err
 }
 
 // Adopt copies results that the mirror already has into a gate without any,
