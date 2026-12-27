@@ -2,7 +2,11 @@
 // process ends, however that happens, so a crash cannot leave one behind.
 package lock
 
-import "os"
+import (
+	"errors"
+	"os"
+	"time"
+)
 
 // Lock is a lock that this process holds.
 type Lock struct{ f *os.File }
@@ -20,6 +24,19 @@ func Try(path string) (*Lock, error) {
 		return nil, err
 	}
 	return &Lock{f}, nil
+}
+
+// Wait takes a lock that nobody else keeps. Others may still have it for an
+// instant, to see whether it is taken.
+func Wait(path string, limit time.Duration) (*Lock, error) {
+	for deadline := time.Now().Add(limit); ; time.Sleep(20 * time.Millisecond) {
+		if l, err := Try(path); err != nil || l != nil {
+			return l, err
+		}
+		if time.Now().After(deadline) {
+			return nil, errors.New("another process holds " + path)
+		}
+	}
 }
 
 // Release lets another process have the lock.

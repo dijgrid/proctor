@@ -102,15 +102,9 @@ func (l *Landing) Hold() error {
 		return err
 	}
 	// Someone who looks at the landing takes the lock for an instant too.
-	for deadline := time.Now().Add(startTime / 2); ; time.Sleep(poll / 10) {
-		var err error
-		if l.held, err = lock.Try(l.file(lockFile)); err != nil || l.held != nil {
-			return err
-		}
-		if time.Now().After(deadline) {
-			return errors.New("this landing is already running")
-		}
-	}
+	held, err := lock.Wait(l.file(lockFile), startTime/2)
+	l.held = held
+	return err
 }
 
 // Finish stores the exit code.
@@ -220,12 +214,12 @@ func (l *Landing) Stop(ctx context.Context) error {
 	if !l.Running() { // The process ID may belong to another program by now.
 		return nil
 	}
-	if err := stopTree(pid); err != nil {
-		return err
-	}
+	// Windows also reports a failure if a program ended by itself meanwhile, so
+	// this only counts if the landing goes on.
+	stopErr := stopTree(pid)
 	for deadline := time.Now().Add(startTime); l.Running(); {
 		if time.Now().After(deadline) {
-			return errors.New("it did not stop")
+			return errors.Join(errors.New("it did not stop"), stopErr)
 		}
 		select {
 		case <-ctx.Done():

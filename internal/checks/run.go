@@ -99,9 +99,11 @@ func (r *Runner) runOne(ctx context.Context, shell string, c Check, width int) (
 	}
 	defer log.Close()
 
-	// -e makes "a; b" fail when a fails, so a command cannot hide a failure
-	// by accident.
-	cmd := exec.CommandContext(ctx, shell, "-e", "-c", c.Command)
+	cmd, alive, err := guarded(r.Checkout.Root(), shell, c.Command)
+	if err != nil {
+		return nil, err
+	}
+	defer context.AfterFunc(ctx, func() { alive.Close() })()
 	cmd.Dir = r.Checkout.Dir
 	cmd.Env = r.env()
 	// Writing straight to a file means that a background process left behind
