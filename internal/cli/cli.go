@@ -13,6 +13,7 @@ import (
 
 	"github.com/dijgrid/proctor/internal/app"
 	"github.com/dijgrid/proctor/internal/approval"
+	"github.com/dijgrid/proctor/internal/checks"
 	"github.com/dijgrid/proctor/internal/ui"
 )
 
@@ -73,6 +74,12 @@ func Main(args []string) int {
 		err = runMirror(ctx, args)
 	case "hook":
 		err = runHook(ctx, args)
+	case checks.GuardCommand:
+		code, err := checks.Guard(ctx, args)
+		if err != nil {
+			return report(ctx, usage(err.Error()))
+		}
+		return code
 	case "version", "--version":
 		fmt.Println(app.Command, app.Version)
 	case "help", "--help", "-h":

@@ -58,6 +58,7 @@ func runLand(ctx context.Context, args []string) error {
 				if err := l.Stop(ctx); err != nil {
 					return fmt.Errorf("cannot stop the landing of %s: %w", c.label, err)
 				}
+				git.Sweep() // Windows gave it no chance to delete its checkouts.
 				p.Good("Stopped landing " + spoken(c.label))
 				return nil
 			}

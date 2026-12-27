@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/dijgrid/proctor/internal/lock"
 )
 
 // Checkout is a commit checked out on its own in a temporary directory.
@@ -18,7 +20,13 @@ import (
 type Checkout struct {
 	Repo
 	root string
+	held *lock.Lock // Shows others that the checkout is in use.
 }
+
+const (
+	checkoutPrefix = "proctor-checkout-"
+	checkoutLock   = ".in-use" // Next to the checkout, whose name is the project's.
+)
 
 // MergeConflict is returned when a branch does not merge cleanly.
 type MergeConflict struct{ Files []string }
@@ -30,7 +38,8 @@ func (e *MergeConflict) Error() string {
 // NewCheckout checks out commit in a fresh directory called name. objectDirs
 // are the object stores that hold the commit.
 func NewCheckout(ctx context.Context, name, commit string, objectDirs []string) (_ *Checkout, err error) {
-	root, err := os.MkdirTemp("", "proctor-")
+	Sweep()
+	root, err := os.MkdirTemp("", checkoutPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -40,6 +49,9 @@ func NewCheckout(ctx context.Context, name, commit string, objectDirs []string) 
 			_ = c.Close()
 		}
 	}()
+	if c.held, err = lock.Wait(filepath.Join(root, checkoutLock), time.Second); err != nil {
+		return nil, err
+	}
 	// macOS temporary directories are behind a symlink, which confuses tools
 	// that compare paths.
 	real, err := filepath.EvalSymlinks(root)
@@ -122,15 +134,74 @@ func (c *Checkout) Merge(ctx context.Context, commit, message string) error {
 // appear inside it.
 func (c *Checkout) Root() string { return c.root }
 
-// Close deletes the checkout. Windows refuses to delete files and directories
-// that are in use, so it tries for a moment before it gives up.
+// Close deletes the checkout.
 func (c *Checkout) Close() error {
+	if c.held != nil {
+		c.held.Release() // Windows cannot delete an open file.
+	}
+	return RemoveCheckout(c.root)
+}
+
+// RemoveCheckout deletes a checkout by its root. Windows refuses to delete
+// files and directories that are in use, so it tries for a moment before it
+// gives up.
+func RemoveCheckout(root string) error {
 	var err error
 	for range 5 {
-		if err = os.RemoveAll(c.root); err == nil {
+		if err = remove(root); err == nil {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
 	return err
+}
+
+// remove deletes the lock last, so that Sweep still recognizes the rest if this
+// is cut short.
+func remove(root string) error {
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.Name() == checkoutLock {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(root)
+}
+
+// Sweep deletes checkouts whose process is gone, after a crash for example. It
+// is only about disk space, so it does not report problems.
+func Sweep() {
+	entries, err := os.ReadDir(os.TempDir())
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), checkoutPrefix) {
+			continue
+		}
+		root := filepath.Join(os.TempDir(), e.Name())
+		if _, err := os.Lstat(filepath.Join(root, checkoutLock)); err != nil {
+			continue
+		}
+		held, err := lock.Try(filepath.Join(root, checkoutLock))
+		if err != nil || held == nil {
+			continue
+		}
+		// With nothing but the lock in it, the checkout is so new that its
+		// process has yet to take the lock.
+		content, err := os.ReadDir(root)
+		held.Release()
+		if err == nil && len(content) > 1 {
+			_ = remove(root)
+		}
+	}
 }
